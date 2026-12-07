@@ -61,6 +61,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.service.ActiveWindowHolder
 import com.example.ui.ButtonooViewModel
 import com.example.ui.components.AppColumnEdgeOverlay
 import com.example.ui.components.EdgeConfirmationOverlay
@@ -106,10 +107,22 @@ class MainActivity : ComponentActivity() {
                     onOpenAppInfo = ::openAppInfo,
                     onOpenDeveloperOptions = ::openDeveloperOptions,
                     onOpenShizuku = ::openShizuku,
+                    onOpenImageUri = ::openImageUri,
+                    onShareImageUri = ::shareImageUri,
                     onShareText = ::shareText
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ActiveWindowHolder.attach(this)
+    }
+
+    override fun onPause() {
+        ActiveWindowHolder.detach(this)
+        super.onPause()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -122,9 +135,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openAccessibilitySettings() {
-        runCatching {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
+        runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     }
 
     private fun openOverlaySettings() {
@@ -148,9 +159,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openDndSettings() {
-        runCatching {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-        }
+        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
     }
 
     private fun openAppInfo(targetPackage: String) {
@@ -179,6 +188,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openImageUri(uriString: String) {
+        runCatching {
+            val uri = Uri.parse(uriString)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "image/png")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+        }
+    }
+
+    private fun shareImageUri(uriString: String) {
+        runCatching {
+            val uri = Uri.parse(uriString)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Share screenshot"))
+        }
+    }
+
     private fun shareText(text: String) {
         runCatching {
             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -202,6 +234,8 @@ private fun ButtonooApp(
     onOpenAppInfo: (String) -> Unit,
     onOpenDeveloperOptions: () -> Unit,
     onOpenShizuku: () -> Unit,
+    onOpenImageUri: (String) -> Unit,
+    onShareImageUri: (String) -> Unit,
     onShareText: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -355,11 +389,17 @@ private fun ButtonooApp(
                         composable<RemapRoute> {
                             RemapScreen(
                                 state = state,
+                                loadActivities = viewModel::loadExportedActivities,
                                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                                 onOpenOverlaySettings = onOpenOverlaySettings,
                                 onSimulatorPressDown = viewModel::onSimulatorPressDown,
                                 onSimulatorPressUp = viewModel::onSimulatorPressUp,
                                 onTriggerPatternDirect = viewModel::triggerPatternDirect,
+                                onCaptureScreenshotNow = viewModel::captureScreenshotNow,
+                                onSetScreenshotMode = viewModel::setScreenshotSettings,
+                                onOpenScreenshot = onOpenImageUri,
+                                onShareScreenshot = onShareImageUri,
+                                onClearScreenshots = viewModel::clearScreenshots,
                                 onSelectMapping = viewModel::setMapping,
                                 onSaveAppColumn = viewModel::setAppColumnPackages,
                                 onClearLogs = viewModel::clearLogs
@@ -381,6 +421,7 @@ private fun ButtonooApp(
                                 onToggleCaptureScanCode = viewModel::toggleScanCodeCapture,
                                 onSetTiming = viewModel::setTiming,
                                 onSetOverlay = viewModel::setOverlaySettings,
+                                onSetScreenshotSettings = viewModel::setScreenshotSettings,
                                 onPreviewEdgeOverlay = viewModel::previewEdgeOverlay,
                                 onSetHaptics = viewModel::setHapticsEnabled,
                                 onOpenWriteSettings = onOpenWriteSettings,
@@ -392,7 +433,7 @@ private fun ButtonooApp(
                 }
             }
 
-            // Live Edge Confirmation Overlay Pill
+            // Live NothingGlowView Edge Confirmation Overlay
             EdgeConfirmationOverlay(event = state.activeEdgeToast)
 
             // Quick App Column Edge Overlay

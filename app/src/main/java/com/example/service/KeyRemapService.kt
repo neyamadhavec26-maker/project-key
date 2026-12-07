@@ -13,9 +13,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Privacy-first AccessibilityService that filters only the configured
- * hardware scan code (Essential Key). Does NOT request window content and
- * intentionally ignores all AccessibilityEvents.
+ * Privacy-first AccessibilityService matching bractstudio/buttonoo:
+ * filters only the configured Essential Key hardware scan code (default 766),
+ * never requests window content, and leaves onAccessibilityEvent empty.
  */
 class KeyRemapService : AccessibilityService() {
 
@@ -36,6 +36,9 @@ class KeyRemapService : AccessibilityService() {
             scope = serviceScope,
             multiPressWindowProvider = { currentConfig.multiPressWindowMs },
             longPressThresholdProvider = { currentConfig.longPressThresholdMs },
+            shouldShortCircuitProvider = { tapCount ->
+                currentConfig.shortCircuitEnabled && !currentConfig.hasHigherTapMapping(tapCount)
+            },
             onPatternDetected = { pattern ->
                 executor.executePattern(
                     pattern = pattern,

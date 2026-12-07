@@ -8,12 +8,16 @@ import kotlinx.coroutines.launch
 
 /**
  * Classifies hardware key down/up sequences into single, double, triple,
- * quadruple, or long press patterns using configurable timing windows.
+ * quadruple, or long press patterns.
+ *
+ * Matches bractstudio/buttonoo's short-circuit optimization: when no higher
+ * tap pattern is assigned, commits immediately on key-up with zero latency.
  */
 class KeyGestureClassifier(
     private val scope: CoroutineScope,
     private val multiPressWindowProvider: () -> Int,
     private val longPressThresholdProvider: () -> Int,
+    private val shouldShortCircuitProvider: (currentTapCount: Int) -> Boolean = { false },
     private val onPatternDetected: (PressPattern) -> Unit
 ) {
     private var tapCount = 0
@@ -55,7 +59,7 @@ class KeyGestureClassifier(
         }
 
         tapCount = (tapCount + 1).coerceAtMost(4)
-        if (tapCount >= 4) {
+        if (tapCount >= 4 || shouldShortCircuitProvider(tapCount)) {
             commitPendingTaps()
         } else {
             val windowMs = multiPressWindowProvider().toLong().coerceAtLeast(150L)

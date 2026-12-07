@@ -31,9 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Launch
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.BrightnessHigh
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.filled.SettingsSuggest
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +73,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -81,6 +87,7 @@ import com.example.R
 import com.example.model.ActionCategory
 import com.example.model.ActionType
 import com.example.model.EdgeToastEvent
+import com.example.model.ExportedActivityInfo
 import com.example.model.InstalledAppInfo
 import com.example.model.MappedAction
 import com.example.model.OverlaySide
@@ -141,7 +148,9 @@ fun PatternDotsIndicator(
 
 fun actionIconFor(type: ActionType): ImageVector = when (type) {
     ActionType.NONE -> Icons.Default.Block
+    ActionType.TAKE_SCREENSHOT -> Icons.Default.Screenshot
     ActionType.LAUNCH_APP -> Icons.Default.Apps
+    ActionType.LAUNCH_ACTIVITY -> Icons.AutoMirrored.Filled.Launch
     ActionType.APP_COLUMN -> Icons.Default.GridView
     ActionType.OPEN_SHORTCUT -> Icons.Default.SettingsSuggest
     ActionType.TOGGLE_TORCH -> Icons.Default.FlashlightOn
@@ -154,7 +163,6 @@ fun actionIconFor(type: ActionType): ImageVector = when (type) {
     ActionType.VOICE_ASSISTANT -> Icons.Default.Mic
     ActionType.MEDIA_PLAY_PAUSE -> Icons.Default.PlayArrow
     ActionType.MEDIA_NEXT -> Icons.Default.SkipNext
-    ActionType.TAKE_SCREENSHOT -> Icons.Default.Screenshot
 }
 
 @Composable
@@ -164,9 +172,7 @@ fun EdgeConfirmationOverlay(
 ) {
     val isRight = (event?.side ?: OverlaySide.RIGHT) == OverlaySide.RIGHT
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 12.dp),
+        modifier = modifier.fillMaxSize(),
         contentAlignment = if (isRight) Alignment.CenterEnd else Alignment.CenterStart
     ) {
         AnimatedVisibility(
@@ -179,48 +185,88 @@ fun EdgeConfirmationOverlay(
             }
         ) {
             event?.let { active ->
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xF20D0D0F),
-                    border = BorderStroke(1.dp, Color(0xFF343440)),
-                    shadowElevation = 12.dp,
-                    modifier = Modifier.testTag("edge_confirmation_pill")
+                val accent = Color(active.glowColorHex)
+                Box(
+                    contentAlignment = if (isRight) Alignment.CenterEnd else Alignment.CenterStart
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    // NothingGlowView Compose mirror: radial aura + vertical edge light bar
+                    Canvas(
+                        modifier = Modifier
+                            .width(52.dp)
+                            .height(168.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                        val edgeX = if (isRight) size.width else 0f
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = 0.68f),
+                                    accent.copy(alpha = 0.22f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(edgeX, size.height / 2f),
+                                radius = size.height * 0.56f
+                            )
                         )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = active.pattern.shortBadge,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = active.actionLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color(0xFFF5F5F7),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (active.statusDetail.isNotBlank()) {
-                                Text(
-                                    text = active.statusDetail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF9E9EA8)
-                                )
+                        val barW = 5.dp.toPx()
+                        val barLeft = if (isRight) size.width - barW else 0f
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, accent, Color.Transparent)
+                            ),
+                            topLeft = Offset(barLeft, size.height * 0.14f),
+                            size = Size(barW, size.height * 0.72f),
+                            cornerRadius = CornerRadius(barW, barW)
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color(0xF20D0D0F),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.85f)),
+                        shadowElevation = 12.dp,
+                        modifier = Modifier
+                            .padding(
+                                start = if (isRight) 12.dp else 18.dp,
+                                end = if (isRight) 18.dp else 12.dp
+                            )
+                            .testTag("edge_confirmation_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(accent)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = active.pattern.shortBadge,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = accent
+                                    )
+                                    Text(
+                                        text = active.actionLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color(0xFFF5F5F7),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (active.statusDetail.isNotBlank()) {
+                                    Text(
+                                        text = active.statusDetail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF9E9EA8)
+                                    )
+                                }
                             }
                         }
                     }
@@ -370,7 +416,7 @@ fun AppColumnEdgeOverlay(
     }
 }
 
-private enum class PickerMode { ACTION_LIST, APP_LIST, SHORTCUT_LIST }
+private enum class PickerMode { ACTION_LIST, APP_LIST, ACTIVITY_APP_LIST, ACTIVITY_LIST, SHORTCUT_LIST }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -378,12 +424,25 @@ fun ActionPickerBottomSheet(
     pattern: PressPattern,
     currentAction: MappedAction,
     installedApps: List<InstalledAppInfo>,
+    loadActivities: suspend (String) -> List<ExportedActivityInfo>,
     onSelect: (MappedAction) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var mode by remember { mutableStateOf(PickerMode.ACTION_LIST) }
     var searchQuery by remember { mutableStateOf("") }
+    var selectedAppForActivity by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var activities by remember { mutableStateOf<List<ExportedActivityInfo>>(emptyList()) }
+    var loadingActivities by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedAppForActivity, mode) {
+        val app = selectedAppForActivity
+        if (mode == PickerMode.ACTIVITY_LIST && app != null) {
+            loadingActivities = true
+            activities = loadActivities(app.packageName)
+            loadingActivities = false
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -394,7 +453,7 @@ fun ActionPickerBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.82f)
+                .fillMaxHeight(0.84f)
                 .padding(horizontal = 20.dp)
         ) {
             Row(
@@ -404,12 +463,18 @@ fun ActionPickerBottomSheet(
             ) {
                 if (mode != PickerMode.ACTION_LIST) {
                     IconButton(
-                        onClick = { mode = PickerMode.ACTION_LIST },
+                        onClick = {
+                            mode = when (mode) {
+                                PickerMode.ACTIVITY_LIST -> PickerMode.ACTIVITY_APP_LIST
+                                else -> PickerMode.ACTION_LIST
+                            }
+                            searchQuery = ""
+                        },
                         modifier = Modifier.testTag("picker_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to action list"
+                            contentDescription = "Back"
                         )
                     }
                 }
@@ -418,6 +483,8 @@ fun ActionPickerBottomSheet(
                         text = when (mode) {
                             PickerMode.ACTION_LIST -> "${pattern.shortBadge} · ${stringResource(R.string.picker_title)}"
                             PickerMode.APP_LIST -> stringResource(R.string.picker_choose_app)
+                            PickerMode.ACTIVITY_APP_LIST -> "Pick App for Activity"
+                            PickerMode.ACTIVITY_LIST -> selectedAppForActivity?.label ?: "Select Activity"
                             PickerMode.SHORTCUT_LIST -> stringResource(R.string.picker_choose_shortcut)
                         },
                         style = MaterialTheme.typography.titleLarge
@@ -455,7 +522,14 @@ fun ActionPickerBottomSheet(
                                     Surface(
                                         onClick = {
                                             when (type) {
-                                                ActionType.LAUNCH_APP -> mode = PickerMode.APP_LIST
+                                                ActionType.LAUNCH_APP -> {
+                                                    searchQuery = ""
+                                                    mode = PickerMode.APP_LIST
+                                                }
+                                                ActionType.LAUNCH_ACTIVITY -> {
+                                                    searchQuery = ""
+                                                    mode = PickerMode.ACTIVITY_APP_LIST
+                                                }
                                                 ActionType.OPEN_SHORTCUT -> mode = PickerMode.SHORTCUT_LIST
                                                 else -> onSelect(MappedAction(type = type))
                                             }
@@ -496,7 +570,10 @@ fun ActionPickerBottomSheet(
                                                 style = MaterialTheme.typography.titleSmall,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            if (type == ActionType.LAUNCH_APP || type == ActionType.OPEN_SHORTCUT) {
+                                            if (type == ActionType.LAUNCH_APP ||
+                                                type == ActionType.LAUNCH_ACTIVITY ||
+                                                type == ActionType.OPEN_SHORTCUT
+                                            ) {
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                                     contentDescription = "Choose option",
@@ -517,14 +594,12 @@ fun ActionPickerBottomSheet(
                     }
                 }
 
-                PickerMode.APP_LIST -> {
+                PickerMode.APP_LIST, PickerMode.ACTIVITY_APP_LIST -> {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text(stringResource(R.string.picker_search_apps)) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Search, contentDescription = null)
-                        },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -546,13 +621,18 @@ fun ActionPickerBottomSheet(
                         items(filtered, key = { it.packageName }) { app ->
                             Surface(
                                 onClick = {
-                                    onSelect(
-                                        MappedAction(
-                                            type = ActionType.LAUNCH_APP,
-                                            packageName = app.packageName,
-                                            label = app.label
+                                    if (mode == PickerMode.APP_LIST) {
+                                        onSelect(
+                                            MappedAction(
+                                                type = ActionType.LAUNCH_APP,
+                                                packageName = app.packageName,
+                                                label = app.label
+                                            )
                                         )
-                                    )
+                                    } else {
+                                        selectedAppForActivity = app
+                                        mode = PickerMode.ACTIVITY_LIST
+                                    }
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -590,6 +670,80 @@ fun ActionPickerBottomSheet(
                                         )
                                         Text(
                                             text = app.packageName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (mode == PickerMode.ACTIVITY_APP_LIST) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = "Inspect activities",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                PickerMode.ACTIVITY_LIST -> {
+                    if (loadingActivities) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    } else if (activities.isEmpty()) {
+                        Text(
+                            text = "No exported activities found for this app.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 32.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(activities, key = { it.className }) { activityInfo ->
+                                Surface(
+                                    onClick = {
+                                        onSelect(
+                                            MappedAction(
+                                                type = ActionType.LAUNCH_ACTIVITY,
+                                                packageName = activityInfo.packageName,
+                                                activityName = activityInfo.className,
+                                                label = activityInfo.displayLabel
+                                            )
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp)
+                                        .testTag("select_activity_${activityInfo.className}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = activityInfo.displayLabel,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = activityInfo.className,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,

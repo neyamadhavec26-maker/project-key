@@ -3,7 +3,9 @@ package com.example.data
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import com.example.model.EssentialPackageInfo
+import com.example.model.ExportedActivityInfo
 import com.example.model.InstalledAppInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,6 +34,38 @@ class InstalledAppsProvider(context: Context) {
             .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase() }
     }
+
+    suspend fun loadExportedActivities(packageName: String): List<ExportedActivityInfo> =
+        withContext(Dispatchers.IO) {
+            val pm = appContext.packageManager
+            val pkgInfo = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        packageName,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong())
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(packageName, PackageManager.GET_ACTIVITIES)
+                }
+            }.getOrNull() ?: return@withContext emptyList()
+
+            val activities = pkgInfo.activities ?: return@withContext emptyList()
+            activities
+                .filter { it.exported && it.enabled }
+                .map { info ->
+                    val rawLabel = runCatching { info.loadLabel(pm)?.toString()?.trim() }.getOrNull()
+                    val shortName = info.name.substringAfterLast('.')
+                    val label = if (!rawLabel.isNullOrBlank()) "$rawLabel ($shortName)" else shortName
+                    ExportedActivityInfo(
+                        packageName = packageName,
+                        className = info.name,
+                        displayLabel = label
+                    )
+                }
+                .distinctBy { it.className }
+                .sortedBy { it.displayLabel.lowercase() }
+        }
 
     fun inspectEssentialPackages(): List<EssentialPackageInfo> {
         val pm = appContext.packageManager

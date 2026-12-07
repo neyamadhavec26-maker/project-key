@@ -9,13 +9,17 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.InstalledAppsProvider
 import com.example.data.RemapEventBus
 import com.example.data.RemapRepository
+import com.example.model.CapturedScreenshot
 import com.example.model.EdgeToastEvent
 import com.example.model.EssentialPackageInfo
+import com.example.model.ExportedActivityInfo
+import com.example.model.GlowColorScheme
 import com.example.model.InstalledAppInfo
 import com.example.model.MappedAction
 import com.example.model.OverlaySide
 import com.example.model.PressPattern
 import com.example.model.RemapConfig
+import com.example.model.ScreenshotMode
 import com.example.model.TriggerLogEntry
 import com.example.service.ActionExecutor
 import com.example.service.KeyGestureClassifier
@@ -38,6 +42,7 @@ data class ButtonooUiState(
     val essentialPackages: List<EssentialPackageInfo> = emptyList(),
     val isShizukuInstalled: Boolean = false,
     val recentLogs: List<TriggerLogEntry> = emptyList(),
+    val recentScreenshots: List<CapturedScreenshot> = emptyList(),
     val activeEdgeToast: EdgeToastEvent? = null,
     val appColumnVisible: Boolean = false,
     val isCapturingScanCode: Boolean = false,
@@ -66,6 +71,10 @@ class ButtonooViewModel(application: Application) : AndroidViewModel(application
         scope = viewModelScope,
         multiPressWindowProvider = { _uiState.value.config.multiPressWindowMs },
         longPressThresholdProvider = { _uiState.value.config.longPressThresholdMs },
+        shouldShortCircuitProvider = { tapCount ->
+            val cfg = _uiState.value.config
+            cfg.shortCircuitEnabled && !cfg.hasHigherTapMapping(tapCount)
+        },
         onPatternDetected = { pattern ->
             val current = _uiState.value.config
             executor.executePattern(
@@ -95,6 +104,11 @@ class ButtonooViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             RemapEventBus.recentLogs.collect { logs ->
                 _uiState.update { it.copy(recentLogs = logs) }
+            }
+        }
+        viewModelScope.launch {
+            RemapEventBus.recentScreenshots.collect { shots ->
+                _uiState.update { it.copy(recentScreenshots = shots) }
             }
         }
         viewModelScope.launch {
@@ -157,6 +171,9 @@ class ButtonooViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    suspend fun loadExportedActivities(packageName: String): List<ExportedActivityInfo> =
+        appsProvider.loadExportedActivities(packageName)
+
     fun onSimulatorPressDown() {
         _uiState.update { it.copy(isSimulatorPressed = true) }
         simulatorClassifier.onKeyDown()
@@ -176,6 +193,10 @@ class ButtonooViewModel(application: Application) : AndroidViewModel(application
             source = "Quick Test",
             showSystemOverlay = false
         )
+    }
+
+    fun captureScreenshotNow() {
+        executor.captureScreenshotNow(_uiState.value.config, source = "Screenshot Button")
     }
 
     fun setMapping(pattern: PressPattern, action: MappedAction) {
@@ -216,15 +237,30 @@ class ButtonooViewModel(application: Application) : AndroidViewModel(application
         return true
     }
 
-    fun setTiming(multiPressWindowMs: Int, longPressThresholdMs: Int) {
+    fun setTiming(
+        multiPressWindowMs: Int,
+        longPressThresholdMs: Int,
+        shortCircuitEnabled: Boolean
+    ) {
         viewModelScope.launch {
-            repository.setTiming(multiPressWindowMs, longPressThresholdMs)
+            repository.setTiming(multiPressWindowMs, longPressThresholdMs, shortCircuitEnabled)
         }
     }
 
-    fun setOverlaySettings(enabled: Boolean, side: OverlaySide, durationMs: Int) {
+    fun setOverlaySettings(
+        enabled: Boolean,
+        side: OverlaySide,
+        durationMs: Int,
+        glowColor: GlowColorScheme
+    ) {
         viewModelScope.launch {
-            repository.setOverlaySettings(enabled, side, durationMs)
+            repository.setOverlaySettings(enabled, side, durationMs, glowColor)
+        }
+    }
+
+    fun setScreenshotSettings(mode: ScreenshotMode, delayMs: Int) {
+        viewModelScope.launch {
+            repository.setScreenshotSettings(mode, delayMs)
         }
     }
 
@@ -232,10 +268,11 @@ class ButtonooViewModel(application: Application) : AndroidViewModel(application
         val current = _uiState.value.config
         val event = EdgeToastEvent(
             id = RemapEventBus.nextId(),
-            pattern = PressPattern.DOUBLE,
-            actionLabel = current.actionFor(PressPattern.DOUBLE).summary(),
-            statusDetail = "Edge overlay preview",
+            pattern = PressPattern.SINGLE,
+            actionLabel = current.actionFor(PressPattern.SINGLE).summary(),
+            statusDetail = "NothingGlowView (${current.glowColor.displayName})",
             side = current.overlaySide,
+            glowColorHex = current.glowColor.hexColor,
             durationMs = current.overlayDurationMs
         )
         RemapEventBus.showEdgeToast(event)
@@ -249,6 +286,10 @@ class ButtonooViewModel(application: Application) : AndroidViewModel(application
 
     fun clearLogs() {
         RemapEventBus.clearLogs()
+    }
+
+    fun clearScreenshots() {
+        RemapEventBus.clearScreenshots()
     }
 
     fun resetToDefaults() {

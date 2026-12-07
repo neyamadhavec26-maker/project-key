@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
@@ -48,11 +54,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.GlowColorScheme
 import com.example.model.OverlaySide
+import com.example.model.ScreenshotMode
 import com.example.ui.ButtonooUiState
 import kotlin.math.roundToInt
 
@@ -62,8 +72,9 @@ fun SettingsScreen(
     state: ButtonooUiState,
     onSetScanCode: (Int) -> Unit,
     onToggleCaptureScanCode: () -> Unit,
-    onSetTiming: (Int, Int) -> Unit,
-    onSetOverlay: (Boolean, OverlaySide, Int) -> Unit,
+    onSetTiming: (Int, Int, Boolean) -> Unit,
+    onSetOverlay: (Boolean, OverlaySide, Int, GlowColorScheme) -> Unit,
+    onSetScreenshotSettings: (ScreenshotMode, Int) -> Unit,
     onPreviewEdgeOverlay: () -> Unit,
     onSetHaptics: (Boolean) -> Unit,
     onOpenWriteSettings: () -> Unit,
@@ -72,6 +83,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
     val config = state.config
 
     Box(
@@ -85,7 +97,7 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Section 1: Hardware Scan Code
+            // Section 1: Hardware Scan Code (Default 766 matching bractstudio/buttonoo)
             item(key = "hardware_section") {
                 SettingsSectionCard(title = stringResource(R.string.settings_hardware_section)) {
                     Row(
@@ -93,7 +105,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "SC:${config.targetScanCode}",
                                 style = MaterialTheme.typography.headlineMedium,
@@ -103,7 +115,7 @@ fun SettingsScreen(
                                 text = if (state.isCapturingScanCode) {
                                     stringResource(R.string.settings_capturing_key)
                                 } else {
-                                    "Raw Linux key scan code watched by KeyRemapService"
+                                    "Nothing / CMF Essential Key default scan code is 766"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -164,7 +176,7 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val presets = listOf(
-                            555 to "Nothing Essential (555)",
+                            766 to "Nothing Essential (766)",
                             248 to "Side Key Alt (248)",
                             115 to "Vol Up (115)",
                             114 to "Vol Down (114)"
@@ -181,9 +193,77 @@ fun SettingsScreen(
                 }
             }
 
-            // Section 2: Classifier Timing
+            // Section 2: Screenshot Capture Options
+            item(key = "screenshot_section") {
+                SettingsSectionCard(title = "SCREENSHOT CAPTURE") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ScreenshotMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = config.screenshotMode == mode,
+                                onClick = { onSetScreenshotSettings(mode, config.screenshotDelayMs) },
+                                label = { Text(mode.displayName, style = MaterialTheme.typography.bodySmall) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_screenshot_mode_${mode.name.lowercase()}")
+                            )
+                        }
+                    }
+                    Text(
+                        text = config.screenshotMode.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Capture delay", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(0 to "Instant", 300 to "300ms", 1000 to "1s", 3000 to "3s").forEach { (ms, label) ->
+                                FilterChip(
+                                    selected = config.screenshotDelayMs == ms,
+                                    onClick = { onSetScreenshotSettings(config.screenshotMode, ms) },
+                                    label = { Text(label, style = MaterialTheme.typography.bodySmall) },
+                                    modifier = Modifier.testTag("screenshot_delay_$ms")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 3: Classifier Timing + Short-Circuit
             item(key = "timing_section") {
                 SettingsSectionCard(title = stringResource(R.string.settings_timing_section)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Short-circuit multi-tap", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Fire immediately with 0ms delay when no higher tap count is mapped",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = config.shortCircuitEnabled,
+                            onCheckedChange = { enabled ->
+                                onSetTiming(
+                                    config.multiPressWindowMs,
+                                    config.longPressThresholdMs,
+                                    enabled
+                                )
+                            },
+                            modifier = Modifier.testTag("short_circuit_switch")
+                        )
+                    }
+
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -199,7 +279,11 @@ fun SettingsScreen(
                         Slider(
                             value = config.multiPressWindowMs.toFloat(),
                             onValueChange = { value ->
-                                onSetTiming(value.roundToInt(), config.longPressThresholdMs)
+                                onSetTiming(
+                                    value.roundToInt(),
+                                    config.longPressThresholdMs,
+                                    config.shortCircuitEnabled
+                                )
                             },
                             valueRange = 180f..550f,
                             modifier = Modifier.testTag("multipress_window_slider")
@@ -221,7 +305,11 @@ fun SettingsScreen(
                         Slider(
                             value = config.longPressThresholdMs.toFloat(),
                             onValueChange = { value ->
-                                onSetTiming(config.multiPressWindowMs, value.roundToInt())
+                                onSetTiming(
+                                    config.multiPressWindowMs,
+                                    value.roundToInt(),
+                                    config.shortCircuitEnabled
+                                )
                             },
                             valueRange = 300f..1000f,
                             modifier = Modifier.testTag("longpress_threshold_slider")
@@ -230,7 +318,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Section 3: Edge Overlay & Feedback
+            // Section 4: NothingGlowView Edge Overlay & Feedback
             item(key = "overlay_section") {
                 SettingsSectionCard(title = stringResource(R.string.settings_overlay_section)) {
                     Row(
@@ -239,9 +327,9 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Edge confirmation pill", style = MaterialTheme.typography.titleSmall)
+                            Text("NothingGlowView edge overlay", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Briefly displays the fired pattern along the screen edge",
+                                "Illuminates the key edge and confirms which action fired",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -249,10 +337,69 @@ fun SettingsScreen(
                         Switch(
                             checked = config.overlayEnabled,
                             onCheckedChange = { enabled ->
-                                onSetOverlay(enabled, config.overlaySide, config.overlayDurationMs)
+                                onSetOverlay(
+                                    enabled,
+                                    config.overlaySide,
+                                    config.overlayDurationMs,
+                                    config.glowColor
+                                )
                             },
                             modifier = Modifier.testTag("overlay_enabled_switch")
                         )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Glow color · ${config.glowColor.displayName}",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GlowColorScheme.entries.forEach { scheme ->
+                                val selected = config.glowColor == scheme
+                                val swatchColor = Color(scheme.hexColor)
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .border(
+                                            width = if (selected) 3.dp else 1.dp,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.outline
+                                            },
+                                            shape = CircleShape
+                                        )
+                                        .clickable {
+                                            onSetOverlay(
+                                                config.overlayEnabled,
+                                                config.overlaySide,
+                                                config.overlayDurationMs,
+                                                scheme
+                                            )
+                                        }
+                                        .testTag("glow_color_${scheme.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "${scheme.displayName} selected",
+                                            tint = if (scheme == GlowColorScheme.YELLOW ||
+                                                scheme == GlowColorScheme.WHITE ||
+                                                scheme == GlowColorScheme.CYAN
+                                            ) Color(0xFF0D0D0F) else Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Row(
@@ -263,7 +410,12 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = config.overlaySide == side,
                                 onClick = {
-                                    onSetOverlay(config.overlayEnabled, side, config.overlayDurationMs)
+                                    onSetOverlay(
+                                        config.overlayEnabled,
+                                        side,
+                                        config.overlayDurationMs,
+                                        config.glowColor
+                                    )
                                 },
                                 label = { Text(side.displayName) },
                                 modifier = Modifier
@@ -288,7 +440,12 @@ fun SettingsScreen(
                         Slider(
                             value = config.overlayDurationMs.toFloat(),
                             onValueChange = { value ->
-                                onSetOverlay(config.overlayEnabled, config.overlaySide, value.roundToInt())
+                                onSetOverlay(
+                                    config.overlayEnabled,
+                                    config.overlaySide,
+                                    value.roundToInt(),
+                                    config.glowColor
+                                )
                             },
                             valueRange = 700f..3000f,
                             modifier = Modifier.testTag("overlay_duration_slider")
@@ -324,7 +481,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Preview Edge Overlay")
+                        Text("Preview NothingGlowView")
                     }
 
                     Row(
@@ -357,7 +514,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Section 4: Privacy & Reset
+            // Section 5: Privacy, About & Reset
             item(key = "privacy_section") {
                 SettingsSectionCard(title = stringResource(R.string.settings_privacy_section)) {
                     Row(
@@ -375,24 +532,35 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text(
-                        text = "buttonoo v1.0.1 · GPL-3.0-or-later · Native Kotlin & Jetpack Compose",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedButton(
-                        onClick = { showResetDialog = true },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("reset_defaults_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_reset_defaults))
+                        OutlinedButton(
+                            onClick = { showAboutDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("about_buttonoo_button")
+                        ) {
+                            Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("About & Licenses")
+                        }
+                        OutlinedButton(
+                            onClick = { showResetDialog = true },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("reset_defaults_button")
+                        ) {
+                            Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Reset")
+                        }
                     }
                 }
             }
@@ -406,7 +574,7 @@ fun SettingsScreen(
             onDismissRequest = { showResetDialog = false },
             title = { Text("Reset all mappings?") },
             text = {
-                Text("Restores default press mappings, scan code (555), timing windows, and clears pinned App Column apps.")
+                Text("Restores default press mappings (Single Press = Screenshot), scan code 766, Nothing Yellow glow, and clears pinned App Column apps.")
             },
             confirmButton = {
                 Button(
@@ -422,6 +590,28 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showResetDialog = false }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            title = { Text("buttonoo v1.0.1") },
+            text = {
+                Text(
+                    "Inspired by bractstudio/buttonoo (GPL-3.0-or-later) with native Android Screenshot capture.\n\n" +
+                        "• Scan code 766 Essential Key filter\n" +
+                        "• Zero-latency short-circuit classifier\n" +
+                        "• NothingGlowView edge illumination\n" +
+                        "• Doto & Geist Mono typefaces (SIL OFL 1.1)\n\n" +
+                        "Not affiliated with Nothing Technology Limited."
+                )
+            },
+            confirmButton = {
+                Button(onClick = { showAboutDialog = false }) {
+                    Text("Close")
                 }
             }
         )

@@ -1,8 +1,14 @@
 package com.example.service
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -13,14 +19,93 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.example.model.EdgeToastEvent
 import com.example.model.OverlaySide
 
 /**
- * Displays a compact Nothing-inspired edge confirmation pill via WindowManager
- * whenever the user has granted SYSTEM_ALERT_WINDOW permission.
+ * Native Nothing-style vertical edge glow (NothingGlowView) matching
+ * bractstudio/buttonoo's hardware-side feedback aesthetic.
+ */
+class NothingGlowView(
+    context: Context,
+    private val glowColor: Int,
+    private val side: OverlaySide
+) : View(context) {
+
+    private var pulseProgress = 1f
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = glowColor
+    }
+    private val animator = ValueAnimator.ofFloat(0.25f, 1f).apply {
+        duration = 280L
+        interpolator = DecelerateInterpolator()
+        addUpdateListener {
+            pulseProgress = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        animator.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        animator.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val edgeX = if (side == OverlaySide.RIGHT) w else 0f
+        val centerY = h / 2f
+        val radius = (h * 0.55f * pulseProgress).coerceAtLeast(16f)
+
+        val alphaPrimary = (180 * pulseProgress).toInt().coerceIn(0, 255)
+        val alphaMid = (75 * pulseProgress).toInt().coerceIn(0, 255)
+        val cPrimary = Color.argb(alphaPrimary, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor))
+        val cMid = Color.argb(alphaMid, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor))
+
+        glowPaint.shader = RadialGradient(
+            edgeX,
+            centerY,
+            radius,
+            intArrayOf(cPrimary, cMid, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, glowPaint)
+
+        // Crisp vertical light bar along the physical key edge
+        val barWidth = w * 0.14f
+        val barLeft = if (side == OverlaySide.RIGHT) w - barWidth else 0f
+        val barTop = h * (0.5f - 0.36f * pulseProgress)
+        val barBottom = h * (0.5f + 0.36f * pulseProgress)
+        corePaint.shader = LinearGradient(
+            0f,
+            barTop,
+            0f,
+            barBottom,
+            intArrayOf(Color.TRANSPARENT, glowColor, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(barLeft, barTop, barLeft + barWidth, barBottom, barWidth, barWidth, corePaint)
+    }
+}
+
+/**
+ * Displays NothingGlowView + edge confirmation pill via WindowManager whenever
+ * SYSTEM_ALERT_WINDOW permission is granted.
  */
 class EdgeOverlayController(context: Context) {
     private val appContext = context.applicationContext
@@ -55,8 +140,8 @@ class EdgeOverlayController(context: Context) {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 this.gravity = gravity
-                x = dp(12)
-                y = -dp(48)
+                x = 0
+                y = -dp(40)
             }
 
             runCatching {
@@ -69,8 +154,12 @@ class EdgeOverlayController(context: Context) {
         }
     }
 
-    fun dismiss() {
-        mainHandler.post { removeCurrentOverlay() }
+    fun dismissImmediately() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            removeCurrentOverlay()
+        } else {
+            mainHandler.post { removeCurrentOverlay() }
+        }
     }
 
     private fun removeCurrentOverlay() {
@@ -83,14 +172,38 @@ class EdgeOverlayController(context: Context) {
     }
 
     private fun buildOverlayView(event: EdgeToastEvent): View {
-        val container = LinearLayout(appContext).apply {
+        val accentInt = event.glowColorHex.toInt()
+        val root = FrameLayout(appContext)
+
+        val glowView = NothingGlowView(appContext, accentInt, event.side).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(44), dp(156)).apply {
+                gravity = if (event.side == OverlaySide.RIGHT) {
+                    Gravity.END or Gravity.CENTER_VERTICAL
+                } else {
+                    Gravity.START or Gravity.CENTER_VERTICAL
+                }
+            }
+        }
+
+        val pill = LinearLayout(appContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(10), dp(16), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F00D0D0F"))
+                setColor(Color.parseColor("#F20D0D0F"))
                 cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.parseColor("#3A3A44"))
+                setStroke(dp(1), accentInt)
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                if (event.side == OverlaySide.RIGHT) {
+                    marginEnd = dp(18)
+                } else {
+                    marginStart = dp(18)
+                }
             }
         }
 
@@ -100,7 +213,7 @@ class EdgeOverlayController(context: Context) {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#D71921"))
+                setColor(accentInt)
             }
         }
 
@@ -126,9 +239,12 @@ class EdgeOverlayController(context: Context) {
         if (event.statusDetail.isNotBlank()) {
             textColumn.addView(detail)
         }
-        container.addView(dot)
-        container.addView(textColumn)
-        return container
+        pill.addView(dot)
+        pill.addView(textColumn)
+
+        root.addView(glowView)
+        root.addView(pill)
+        return root
     }
 
     private fun dp(value: Int): Int =

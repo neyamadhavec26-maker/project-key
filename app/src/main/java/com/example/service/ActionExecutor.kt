@@ -2,6 +2,7 @@ package com.example.service
 
 import android.accessibilityservice.AccessibilityService
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
@@ -30,9 +31,9 @@ data class ExecutionResult(
 )
 
 /**
- * Executes remapped actions against real Android system services (Camera2 torch,
- * AudioManager volume/ringer/media, Brightness, PackageManager app launch,
- * Voice Assistant, Accessibility global actions, and App Column).
+ * Executes remapped actions against real Android system services, including
+ * dual-engine screenshot capture, LaunchActivity, LaunchApp, Torch, Audio,
+ * Brightness, Ringer, Voice Assistant, Media, Shortcuts, and App Column.
  */
 class ActionExecutor(
     context: Context,
@@ -40,6 +41,7 @@ class ActionExecutor(
 ) {
     private val appContext = context.applicationContext
     private val overlayController = EdgeOverlayController(appContext)
+    private val screenshotController = ScreenshotController(appContext)
     @Volatile
     private var torchEnabled = false
 
@@ -49,13 +51,68 @@ class ActionExecutor(
         scanCode: Int,
         source: String,
         showSystemOverlay: Boolean = true
-    ): ExecutionResult {
+    ) {
         val action = config.actionFor(pattern)
         if (config.hapticsEnabled) {
             triggerHaptic(pattern.isHold)
         }
 
+        if (action.type == ActionType.TAKE_SCREENSHOT) {
+            screenshotController.capture(
+                mode = config.screenshotMode,
+                delayMs = config.screenshotDelayMs,
+                accessibilityService = accessibilityServiceProvider(),
+                onHideOverlaysBeforeCapture = { overlayController.dismissImmediately() },
+                onComplete = { result ->
+                    if (config.hapticsEnabled && result.succeeded) {
+                        triggerHaptic(heavy = false)
+                    }
+                    recordAndNotify(pattern, action, config, scanCode, source, result, showSystemOverlay)
+                }
+            )
+            return
+        }
+
         val result = executeAction(action)
+        recordAndNotify(pattern, action, config, scanCode, source, result, showSystemOverlay)
+    }
+
+    fun captureScreenshotNow(
+        config: RemapConfig,
+        source: String = "Quick Capture"
+    ) {
+        val action = MappedAction(ActionType.TAKE_SCREENSHOT)
+        screenshotController.capture(
+            mode = config.screenshotMode,
+            delayMs = config.screenshotDelayMs,
+            accessibilityService = accessibilityServiceProvider(),
+            onHideOverlaysBeforeCapture = { overlayController.dismissImmediately() },
+            onComplete = { result ->
+                if (config.hapticsEnabled && result.succeeded) {
+                    triggerHaptic(heavy = false)
+                }
+                recordAndNotify(
+                    pattern = PressPattern.SINGLE,
+                    action = action,
+                    config = config,
+                    scanCode = config.targetScanCode,
+                    source = source,
+                    result = result,
+                    showSystemOverlay = false
+                )
+            }
+        )
+    }
+
+    private fun recordAndNotify(
+        pattern: PressPattern,
+        action: MappedAction,
+        config: RemapConfig,
+        scanCode: Int,
+        source: String,
+        result: ExecutionResult,
+        showSystemOverlay: Boolean
+    ) {
         val entry = TriggerLogEntry(
             id = RemapEventBus.nextId(),
             timestampMs = System.currentTimeMillis(),
@@ -75,6 +132,7 @@ class ActionExecutor(
                 actionLabel = action.summary(),
                 statusDetail = result.detail,
                 side = config.overlaySide,
+                glowColorHex = config.glowColor.hexColor,
                 durationMs = config.overlayDurationMs
             )
             RemapEventBus.showEdgeToast(toastEvent)
@@ -82,7 +140,6 @@ class ActionExecutor(
                 overlayController.showEdgeToast(toastEvent)
             }
         }
-        return result
     }
 
     fun launchPackage(packageName: String): ExecutionResult {
@@ -97,6 +154,22 @@ class ActionExecutor(
         }
     }
 
+    private fun launchActivity(packageName: String?, activityName: String?): ExecutionResult {
+        if (packageName.isNullOrBlank() || activityName.isNullOrBlank()) {
+            return ExecutionResult(false, "Select an activity first")
+        }
+        val intent = Intent().apply {
+            component = ComponentName(packageName, activityName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            appContext.startActivity(intent)
+            ExecutionResult(true, "Opened ${activityName.substringAfterLast('.')}")
+        }.getOrElse {
+            ExecutionResult(false, "Activity not exported or requires permission")
+        }
+    }
+
     private fun executeAction(action: MappedAction): ExecutionResult = when (action.type) {
         ActionType.NONE -> ExecutionResult(true, "No action assigned")
         ActionType.LAUNCH_APP -> {
@@ -107,6 +180,7 @@ class ActionExecutor(
                 launchPackage(pkg)
             }
         }
+        ActionType.LAUNCH_ACTIVITY -> launchActivity(action.packageName, action.activityName)
         ActionType.APP_COLUMN -> {
             RemapEventBus.setAppColumnVisible(true)
             ExecutionResult(true, "Opened app column")
@@ -122,7 +196,7 @@ class ActionExecutor(
         ActionType.VOICE_ASSISTANT -> launchVoiceAssistant()
         ActionType.MEDIA_PLAY_PAUSE -> dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, "Play / Pause")
         ActionType.MEDIA_NEXT -> dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Next track")
-        ActionType.TAKE_SCREENSHOT -> takeScreenshot()
+        ActionType.TAKE_SCREENSHOT -> ExecutionResult(true, "Screenshot triggered")
     }
 
     private fun toggleTorch(): ExecutionResult {
@@ -239,16 +313,6 @@ class ActionExecutor(
             ExecutionResult(true, label)
         }.getOrElse {
             ExecutionResult(false, "Media dispatch failed")
-        }
-    }
-
-    private fun takeScreenshot(): ExecutionResult {
-        val service = accessibilityServiceProvider()
-        return if (service != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val ok = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
-            ExecutionResult(ok, if (ok) "Screenshot captured" else "Screenshot declined")
-        } else {
-            ExecutionResult(false, "Enable Accessibility Service for screenshots")
         }
     }
 

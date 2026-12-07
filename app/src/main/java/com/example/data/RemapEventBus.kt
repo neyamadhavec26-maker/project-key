@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.model.CapturedScreenshot
 import com.example.model.EdgeToastEvent
 import com.example.model.TriggerLogEntry
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,9 @@ object RemapEventBus {
 
     private val _recentLogs = MutableStateFlow<List<TriggerLogEntry>>(emptyList())
     val recentLogs: StateFlow<List<TriggerLogEntry>> = _recentLogs.asStateFlow()
+
+    private val _recentScreenshots = MutableStateFlow<List<CapturedScreenshot>>(emptyList())
+    val recentScreenshots: StateFlow<List<CapturedScreenshot>> = _recentScreenshots.asStateFlow()
 
     private val _activeEdgeToast = MutableStateFlow<EdgeToastEvent?>(null)
     val activeEdgeToast: StateFlow<EdgeToastEvent?> = _activeEdgeToast.asStateFlow()
@@ -45,6 +49,16 @@ object RemapEventBus {
         _recentLogs.value = emptyList()
     }
 
+    fun recordScreenshot(screenshot: CapturedScreenshot) {
+        _recentScreenshots.update { existing ->
+            (listOf(screenshot) + existing).take(12)
+        }
+    }
+
+    fun clearScreenshots() {
+        _recentScreenshots.value = emptyList()
+    }
+
     fun showEdgeToast(event: EdgeToastEvent) {
         _activeEdgeToast.value = event
     }
@@ -53,6 +67,10 @@ object RemapEventBus {
         _activeEdgeToast.update { current ->
             if (current?.id == eventId) null else current
         }
+    }
+
+    fun hideAllEdgeToastsImmediately() {
+        _activeEdgeToast.value = null
     }
 
     fun setAppColumnVisible(visible: Boolean) {

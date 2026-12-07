@@ -31,16 +31,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayCircleOutline
+import androidx.compose.material.icons.filled.Screenshot
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,8 +73,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ActionType
+import com.example.model.CapturedScreenshot
+import com.example.model.ExportedActivityInfo
 import com.example.model.MappedAction
 import com.example.model.PressPattern
+import com.example.model.ScreenshotMode
 import com.example.model.TriggerLogEntry
 import com.example.ui.ButtonooUiState
 import com.example.ui.components.ActionPickerBottomSheet
@@ -85,11 +95,17 @@ import java.util.Locale
 @Composable
 fun RemapScreen(
     state: ButtonooUiState,
+    loadActivities: suspend (String) -> List<ExportedActivityInfo>,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onSimulatorPressDown: () -> Unit,
     onSimulatorPressUp: () -> Unit,
     onTriggerPatternDirect: (PressPattern) -> Unit,
+    onCaptureScreenshotNow: () -> Unit,
+    onSetScreenshotMode: (ScreenshotMode, Int) -> Unit,
+    onOpenScreenshot: (String) -> Unit,
+    onShareScreenshot: (String) -> Unit,
+    onClearScreenshots: () -> Unit,
     onSelectMapping: (PressPattern, MappedAction) -> Unit,
     onSaveAppColumn: (List<String>) -> Unit,
     onClearLogs: () -> Unit,
@@ -123,6 +139,7 @@ fun RemapScreen(
                 EssentialKeySimulatorCard(
                     isPressed = state.isSimulatorPressed,
                     scanCode = state.config.targetScanCode,
+                    glowColor = Color(state.config.glowColor.hexColor),
                     multiPressWindowMs = state.config.multiPressWindowMs,
                     longPressMs = state.config.longPressThresholdMs,
                     onPressDown = onSimulatorPressDown,
@@ -156,8 +173,22 @@ fun RemapScreen(
                 PatternMappingCard(
                     pattern = pattern,
                     action = mapped,
+                    firesInstantly = state.config.firesInstantly(pattern) && mapped.type != ActionType.NONE,
                     onClick = { editingPattern = pattern },
                     onQuickTest = { onTriggerPatternDirect(pattern) }
+                )
+            }
+
+            item(key = "screenshot_hub_card") {
+                ScreenshotControlCard(
+                    mode = state.config.screenshotMode,
+                    delayMs = state.config.screenshotDelayMs,
+                    recentScreenshots = state.recentScreenshots,
+                    onCaptureNow = onCaptureScreenshotNow,
+                    onSelectMode = { mode -> onSetScreenshotMode(mode, state.config.screenshotDelayMs) },
+                    onOpenScreenshot = onOpenScreenshot,
+                    onShareScreenshot = onShareScreenshot,
+                    onClearScreenshots = onClearScreenshots
                 )
             }
 
@@ -166,7 +197,7 @@ fun RemapScreen(
                     selectedApps = state.appColumnItems().map { it.label },
                     isCustomSelection = state.config.appColumnPackages.isNotEmpty(),
                     onEditClick = { showAppColumnEditor = true },
-                    onPreviewClick = { onTriggerPatternDirect(PressPattern.DOUBLE) }
+                    onPreviewClick = { onTriggerPatternDirect(PressPattern.TRIPLE) }
                 )
             }
 
@@ -243,6 +274,7 @@ fun RemapScreen(
             pattern = pattern,
             currentAction = state.config.actionFor(pattern),
             installedApps = state.installedApps,
+            loadActivities = loadActivities,
             onSelect = { action ->
                 onSelectMapping(pattern, action)
                 editingPattern = null
@@ -261,6 +293,186 @@ fun RemapScreen(
             },
             onDismiss = { showAppColumnEditor = false }
         )
+    }
+}
+
+@Composable
+private fun ScreenshotControlCard(
+    mode: ScreenshotMode,
+    delayMs: Int,
+    recentScreenshots: List<CapturedScreenshot>,
+    onCaptureNow: () -> Unit,
+    onSelectMode: (ScreenshotMode) -> Unit,
+    onOpenScreenshot: (String) -> Unit,
+    onShareScreenshot: (String) -> Unit,
+    onClearScreenshots: () -> Unit
+) {
+    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Screenshot,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "SCREENSHOT ENGINE",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "${mode.displayName} · Delay ${delayMs}ms",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Button(
+                    onClick = onCaptureNow,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("capture_screenshot_now_button")
+                ) {
+                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Capture")
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ScreenshotMode.entries.forEach { option ->
+                    FilterChip(
+                        selected = mode == option,
+                        onClick = { onSelectMode(option) },
+                        label = {
+                            Text(
+                                text = option.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_screenshot_mode_${option.name.lowercase()}")
+                    )
+                }
+            }
+
+            Text(
+                text = mode.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (recentScreenshots.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "RECENT CAPTURES (${recentScreenshots.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(
+                        onClick = onClearScreenshots,
+                        modifier = Modifier.testTag("clear_screenshots_button")
+                    ) {
+                        Text("Clear")
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    recentScreenshots.take(4).forEach { shot ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Image,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = shot.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${shot.width}×${shot.height} · ${shot.modeLabel} · ${
+                                            timeFormat.format(Date(shot.timestampMs))
+                                        }",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onOpenScreenshot(shot.uriString) },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("open_screenshot_${shot.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.OpenInNew,
+                                        contentDescription = "Open screenshot"
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onShareScreenshot(shot.uriString) },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("share_screenshot_${shot.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = "Share screenshot"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -309,7 +521,7 @@ private fun ServiceStatusCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "KeyRemapService · SC:$scanCode",
+                            text = "KeyRemapService · Essential Key SC:$scanCode",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -376,9 +588,9 @@ private fun ServiceStatusCard(
                             )
                             Text(
                                 text = if (canDrawOverlays) {
-                                    "System-wide edge confirmation pill active"
+                                    "NothingGlowView edge overlay active system-wide"
                                 } else {
-                                    "Optional · enables pill outside buttonoo"
+                                    "Optional · enables edge glow outside buttonoo"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -410,6 +622,7 @@ private fun ServiceStatusCard(
 private fun EssentialKeySimulatorCard(
     isPressed: Boolean,
     scanCode: Int,
+    glowColor: Color,
     multiPressWindowMs: Int,
     longPressMs: Int,
     onPressDown: () -> Unit,
@@ -421,11 +634,7 @@ private fun EssentialKeySimulatorCard(
         label = "key_scale"
     )
     val buttonBg by animateColorAsState(
-        targetValue = if (isPressed) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
+        targetValue = if (isPressed) glowColor else MaterialTheme.colorScheme.surfaceVariant,
         label = "key_color"
     )
 
@@ -447,7 +656,7 @@ private fun EssentialKeySimulatorCard(
                         Brush.horizontalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                MaterialTheme.colorScheme.primary.copy(alpha = if (isPressed) 0.14f else 0.04f)
+                                glowColor.copy(alpha = if (isPressed) 0.22f else 0.06f)
                             )
                         )
                     )
@@ -480,13 +689,12 @@ private fun EssentialKeySimulatorCard(
                     )
                 }
 
-                // Tactile hardware-style Essential Key capsule
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = buttonBg,
                     border = BorderStroke(
                         width = if (isPressed) 2.dp else 1.5.dp,
-                        color = if (isPressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        color = if (isPressed) glowColor else MaterialTheme.colorScheme.outline
                     ),
                     shadowElevation = if (isPressed) 2.dp else 8.dp,
                     modifier = Modifier
@@ -512,9 +720,7 @@ private fun EssentialKeySimulatorCard(
                             modifier = Modifier
                                 .size(10.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (isPressed) Color.White else MaterialTheme.colorScheme.primary
-                                )
+                                .background(if (isPressed) Color(0xFF0D0D0F) else glowColor)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
@@ -524,7 +730,7 @@ private fun EssentialKeySimulatorCard(
                                 stringResource(R.string.test_pad_button_label)
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (isPressed) Color.White else MaterialTheme.colorScheme.onSurface
+                            color = if (isPressed) Color(0xFF0D0D0F) else MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -537,6 +743,7 @@ private fun EssentialKeySimulatorCard(
 private fun PatternMappingCard(
     pattern: PressPattern,
     action: MappedAction,
+    firesInstantly: Boolean,
     onClick: () -> Unit,
     onQuickTest: () -> Unit
 ) {
@@ -612,6 +819,14 @@ private fun PatternMappingCard(
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                         }
                     )
+                    if (firesInstantly) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = "Instant short-circuit",
+                            tint = StatusEmerald,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
                 Text(
                     text = action.summary(),
@@ -625,7 +840,7 @@ private fun PatternMappingCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = hint,
+                    text = if (firesInstantly) "Zero-latency short-circuit · $hint" else hint,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -673,27 +888,21 @@ private fun AppColumnSummaryCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.section_app_column),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = if (isCustomSelection) {
-                            "${selectedApps.size} pinned apps for quick edge launcher"
-                        } else {
-                            "Auto-filled from installed apps · tap Edit to pin up to 6"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            Column {
+                Text(
+                    text = stringResource(R.string.section_app_column),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = if (isCustomSelection) {
+                        "${selectedApps.size} pinned apps for quick edge launcher"
+                    } else {
+                        "Auto-filled from installed apps · tap Configure to pin up to 6"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             if (selectedApps.isNotEmpty()) {

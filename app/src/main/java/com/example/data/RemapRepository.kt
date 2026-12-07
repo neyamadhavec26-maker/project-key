@@ -6,17 +6,19 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.GlowColorScheme
 import com.example.model.MappedAction
 import com.example.model.OverlaySide
 import com.example.model.PressPattern
 import com.example.model.RemapConfig
+import com.example.model.ScreenshotMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 
 private val Context.buttonooDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "buttonoo_config"
+    name = "buttonoo_config_v2"
 )
 
 class RemapRepository(context: Context) {
@@ -70,21 +72,41 @@ class RemapRepository(context: Context) {
         }
     }
 
-    suspend fun setTiming(multiPressWindowMs: Int, longPressThresholdMs: Int) {
+    suspend fun setTiming(
+        multiPressWindowMs: Int,
+        longPressThresholdMs: Int,
+        shortCircuitEnabled: Boolean
+    ) {
         updateConfig { current ->
             current.copy(
                 multiPressWindowMs = multiPressWindowMs.coerceIn(180, 600),
-                longPressThresholdMs = longPressThresholdMs.coerceIn(300, 1200)
+                longPressThresholdMs = longPressThresholdMs.coerceIn(300, 1200),
+                shortCircuitEnabled = shortCircuitEnabled
             )
         }
     }
 
-    suspend fun setOverlaySettings(enabled: Boolean, side: OverlaySide, durationMs: Int) {
+    suspend fun setOverlaySettings(
+        enabled: Boolean,
+        side: OverlaySide,
+        durationMs: Int,
+        glowColor: GlowColorScheme
+    ) {
         updateConfig { current ->
             current.copy(
                 overlayEnabled = enabled,
                 overlaySide = side,
-                overlayDurationMs = durationMs.coerceIn(600, 3500)
+                overlayDurationMs = durationMs.coerceIn(600, 3500),
+                glowColor = glowColor
+            )
+        }
+    }
+
+    suspend fun setScreenshotSettings(mode: ScreenshotMode, delayMs: Int) {
+        updateConfig { current ->
+            current.copy(
+                screenshotMode = mode,
+                screenshotDelayMs = delayMs.coerceIn(0, 3000)
             )
         }
     }
