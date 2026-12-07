@@ -1,0 +1,6 @@
+{
+  "name": "buttonoo",
+  "description": "Remap the Essential Key on Nothing phones to any action on single, double, triple, quadruple, or long press.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

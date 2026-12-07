@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">buttonoo</string>
+    <string name="accessibility_service_label">buttonoo Essential Key Remapper</string>
+    <string name="accessibility_service_description">Watches only for your configured Essential Key hardware scan code to run mapped actions. Cannot read screen content, text fields, or other keystrokes.</string>
+
+    <string name="nav_remap">Remap</string>
+    <string name="nav_unlock">Single Press</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="service_active">SERVICE ACTIVE</string>
+    <string name="service_inactive">SERVICE STOPPED</string>
+    <string name="service_enable_cta">Enable Accessibility</string>
+    <string name="service_manage_cta">Manage</string>
+    <string name="overlay_permission_title">Edge Overlay Permission</string>
+    <string name="overlay_permission_granted">Enabled</string>
+    <string name="overlay_permission_grant">Grant</string>
+
+    <string name="test_pad_title">ESSENTIAL KEY SIMULATOR</string>
+    <string name="test_pad_subtitle">Tap 1x–4x or hold to test classifier &amp; edge overlay</string>
+    <string name="test_pad_button_label">PRESS</string>
+    <string name="test_pad_holding">HOLDING…</string>
+
+    <string name="section_press_patterns">PRESS PATTERNS</string>
+    <string name="section_app_column">APP COLUMN PICKER</string>
+    <string name="section_activity_log">RECENT TRIGGERS</string>
+    <string name="empty_log_message">No key events captured yet. Press the simulator button above or your hardware key.</string>
+    <string name="clear_log">Clear</string>
+
+    <string name="pattern_single">Single Press</string>
+    <string name="pattern_double">Double Press</string>
+    <string name="pattern_triple">Triple Press</string>
+    <string name="pattern_quadruple">Quadruple Press</string>
+    <string name="pattern_long">Long Press (Hold)</string>
+
+    <string name="pattern_single_hint">Requires freeing Essential Space on Nothing OS</string>
+    <string name="pattern_double_hint">Works out of the box with Accessibility</string>
+    <string name="pattern_triple_hint">Three rapid taps within multi-press window</string>
+    <string name="pattern_quadruple_hint">Four rapid taps for power shortcuts</string>
+    <string name="pattern_long_hint">Hold key past long-press threshold</string>
+
+    <string name="action_none">Unassigned</string>
+    <string name="action_launch_app">Launch App</string>
+    <string name="action_open_shortcut">System Shortcut</string>
+    <string name="action_toggle_torch">Toggle Torch</string>
+    <string name="action_volume_up">Volume Up</string>
+    <string name="action_volume_down">Volume Down</string>
+    <string name="action_mute_toggle">Toggle Mute</string>
+    <string name="action_brightness_up">Brightness Up</string>
+    <string name="action_brightness_down">Brightness Down</string>
+    <string name="action_cycle_ringer">Cycle Ringer Mode</string>
+    <string name="action_voice_assistant">Fire Voice Assistant</string>
+    <string name="action_media_play_pause">Media Play / Pause</string>
+    <string name="action_media_next">Media Next Track</string>
+    <string name="action_screenshot">Take Screenshot</string>
+    <string name="action_app_column">Show App Column</string>
+
+    <string name="picker_title">Assign Action</string>
+    <string name="picker_choose_app">Select Installed App</string>
+    <string name="picker_choose_shortcut">Select System Shortcut</string>
+    <string name="picker_search_apps">Filter installed apps…</string>
+    <string name="picker_column_apps_title">Configure App Column</string>
+    <string name="picker_column_apps_subtitle">Pick up to 6 apps to appear in the quick vertical picker overlay.</string>
+
+    <string name="unlock_header_title">Freeing the Single Press</string>
+    <string name="unlock_header_body">Nothing OS reserves the single press for Essential Space at the system level. Disabling the system packages holding the key frees single press without uninstalling anything—fully reversible at any time. Double, triple, quadruple, and hold work without this step.</string>
+    <string name="unlock_route_1_title">1. App Info (No PC)</string>
+    <string name="unlock_route_1_desc">Deep-link directly to each package\'s Android App Info screen and tap Disable. Works on most Nothing OS builds.</string>
+    <string name="unlock_route_2_title">2. Built-in Wi-Fi ADB</string>
+    <string name="unlock_route_2_desc">Pair over Android Wireless Debugging directly from your phone without a computer.</string>
+    <string name="unlock_route_3_title">3. Shizuku</string>
+    <string name="unlock_route_3_desc">Use Shizuku if you already have privileged shell access configured on your phone.</string>
+    <string name="unlock_route_4_title">4. Manual ADB Commands</string>
+    <string name="unlock_route_4_desc">Copy or share the exact adb commands to disable or re-enable Essential Space from a computer.</string>
+
+    <string name="btn_open_app_info">Open App Info</string>
+    <string name="btn_developer_options">Developer Options</string>
+    <string name="btn_open_shizuku">Open Shizuku</string>
+    <string name="btn_copy_commands">Copy Commands</string>
+    <string name="btn_share_commands">Share</string>
+    <string name="copied_to_clipboard">Copied to clipboard</string>
+
+    <string name="settings_hardware_section">HARDWARE KEY &amp; SCAN CODE</string>
+    <string name="settings_timing_section">CLASSIFIER TIMING</string>
+    <string name="settings_overlay_section">EDGE OVERLAY &amp; FEEDBACK</string>
+    <string name="settings_privacy_section">PRIVACY &amp; OPEN SOURCE</string>
+    <string name="settings_capture_key">Capture Hardware Key</string>
+    <string name="settings_capturing_key">Press any hardware key now…</string>
+    <string name="settings_reset_defaults">Reset All Mappings</string>
+    <string name="settings_privacy_statement">Zero network calls. Zero analytics. Zero accounts. KeyRemapService never requests window content and only inspects your configured hardware scan code. All settings live locally in Android DataStore.</string>
+</resources>
